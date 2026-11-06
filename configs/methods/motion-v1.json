@@ -1,0 +1,9 @@
+{
+  "name": "motion-v1",
+  "components": {
+    "court_detection": {"algorithm": "classical-v3", "parameters": {}},
+    "ball_detection": {"algorithm": "temporal-difference-v1b", "parameters": {}},
+    "ball_tracking": {"algorithm": "tracklet-v1b", "parameters": {}},
+    "motion_filter": {"algorithm": "reachable-v3b", "parameters": {"max_step": 80, "motion_reset": 5}}
+  }
+}

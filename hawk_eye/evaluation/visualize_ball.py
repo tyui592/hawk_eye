@@ -22,7 +22,8 @@ from tqdm import tqdm
 from hawk_eye.models.ball_detector.classical import ClassicalBallTracker
 from hawk_eye.pipelines.court_gate import CourtGate, track_court_segments
 from hawk_eye.models.court_detector.classical import ClassicalCourtDetector
-from hawk_eye.experiments.outputs import start_run, finish_run, model_parameters
+from hawk_eye.experiments.outputs import start_run, finish_run, model_parameters, file_identity, asset_identity
+from hawk_eye.experiments.methods import resolve_method
 from hawk_eye.evaluation.tracknet import load_labels, frame_status, SCORE_THRESHOLD
 
 # BGR colors
@@ -95,7 +96,8 @@ def make_gate(args, fps):
     """Create an optional court gate with a one-second default check interval."""
     if args.no_court_gate:
         return None
-    return CourtGate(interval=args.court_interval or max(1, round(fps)), min_score=args.court_min_score)
+    return CourtGate(interval=args.court_interval or max(1, round(fps)), min_score=args.court_min_score,
+                     detector_params=getattr(args, 'court_params', None))
 
 
 def render_clip(clip, out_path, tracker, args):
@@ -134,7 +136,7 @@ def render_video(video_path, out_path, tracker, args):
     comparison = open_writer(out_path.with_name(out_path.stem + '_comparison.mp4'), fps, (w * 2, h)) \
         if args.compare_motion else None
     done, tracked = 0, 0
-    court_frames, records_all = 0, []
+    court_frames, records_all, ball_records = 0, [], []
     with tqdm(total=total) as pbar:
         while done < total:
             frames = []
@@ -155,6 +157,13 @@ def render_video(video_path, out_path, tracker, args):
                 finally:
                     tracker.motion_prior = enabled
             positions, scores, cands = track_court_segments(frames, tracker, records) if gate else tracker(frames)
+            for t, (position, score) in enumerate(zip(positions, scores)):
+                row = {'frame': done + t, 'pred': list(map(float, position)) if position is not None else None,
+                       'score': float(score)}
+                if baseline is not None:
+                    row['baseline_pred'] = list(map(float, baseline[0][t])) if baseline[0][t] is not None else None
+                    row['baseline_score'] = float(baseline[1][t])
+                ball_records.append(row)
             if records is not None:
                 court_frames += sum(r['active'] for r in records)
                 records_all.extend(dict(r, frame=done + t, tracked=bool(scores[t] > SCORE_THRESHOLD))
@@ -185,6 +194,7 @@ def render_video(video_path, out_path, tracker, args):
     summary = {'frames': done, 'tracked': int(tracked), 'court_gate': gate is not None,
                'fps': fps, 'width': w, 'height': h}
     summary['tracker_params'] = json.loads(args.params)
+    out_path.with_suffix('.ball.json').write_text(json.dumps(ball_records), encoding='utf-8')
     if gate:
         summary.update(court_frames=int(court_frames), court_checks=gate.checks)
         out_path.with_suffix('.court.json').write_text(json.dumps(records_all), encoding='utf-8')
@@ -193,18 +203,31 @@ def render_video(video_path, out_path, tracker, args):
 
 
 def run(args):
-    params = json.loads(args.params)
+    method, params = resolve_method(args)
+    runtime = method['runtime']
+    args.chunk, args.court_interval = runtime['chunk'], runtime['court_interval']
+    args.court_min_score, args.fps = runtime['court_min_score'], runtime['fps_override']
+    args.court_params = method['components']['court_detection']['parameters']
+    args.no_court_gate = method['components']['court_detection']['algorithm'] == 'disabled'
+    args.params = json.dumps(params)
     tracker = ClassicalBallTracker(**params)
     target = 'ball_tracking' if args.no_court_gate else 'pipeline'
-    version = ('classical-v3b-motion' if tracker.motion_prior else 'classical-v1b') if args.no_court_gate else \
-        ('classical-v3b-court-gate-motion' if tracker.motion_prior else 'classical-v2-court-gate')
+    version = method['version']
     settings = dict(ball=model_parameters(ClassicalBallTracker, params),
-                    court=model_parameters(ClassicalCourtDetector) if not args.no_court_gate else None,
+                    court=args.court_params if not args.no_court_gate else None,
                     court_gate=not args.no_court_gate, court_interval=args.court_interval,
                     court_min_score=args.court_min_score, fps_override=args.fps,
                     chunk=args.chunk, max_frames=args.max_frames, compare_motion=args.compare_motion)
+    if args.compare_motion:
+        settings['comparison_baseline_parameters'] = dict(settings['ball'], motion_prior=False)
+    inputs = ([file_identity(args.data_path / c / 'Label.csv') for c in args.clip.split(',')]
+              if args.clip else [file_identity(args.video_path)])
+    if args.clip:
+        for identity, clip in zip(inputs, args.clip.split(',')):
+            rows, _ = load_labels(args.data_path / clip)
+            identity.update(asset_identity(args.data_path / clip / row['file name'] for row in rows))
     args.save_dir = start_run(args.save_dir, target, version, 'demo',
-                              args.clip or str(args.video_path), settings)
+                              args.clip or str(args.video_path), settings, method=method, inputs=inputs)
     summaries = {}
     if args.clip:
         args.fps = args.fps or 30

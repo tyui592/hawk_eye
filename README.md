@@ -27,6 +27,82 @@ Hawk-Eye
 
 # 사용법
 
+## 통합 분석 방법과 비교 (2026-11-06)
+
+새 classical 실행은 `data/outputs/tennis-analysis/<방법-구성해시>/<실행ID>/`에 저장한다.
+코트 단독 평가와 공 단독 평가도 같은 체계에 들어가며, 실행 범위는 별도로 기록한다.
+기존 결과는 `data/output_backups/legacy-20261106-153552/outputs/`로 이동했다.
+파일별 SHA-256과 경로 대응은 해당 백업의 `inventory.json`에서 확인한다.
+
+- `baseline-v1`: classical 코트 v3 + 시간차 공 후보 v1b + 트랙렛 v1b, 이동 제한 OFF.
+- `motion-v1`: 같은 구성에 reachable v3b 이동 제한 ON.
+- `configs/methods/*.json`: 구성요소별 알고리즘과 설정. 현재 지원하는 알고리즘만 선택 가능하다.
+- 현재 공 후보 생성과 추적은 같은 classical 구현을 사용한다. 설정·버전을 구분해 기록하지만
+  임의의 서로 다른 검출기·추적기를 연결하는 인터페이스까지 구현한 것은 아니다.
+- 설정을 바꾸면 구성 해시도 달라진다. 같은 구성을 다시 실행하면 실행ID만 달라진다.
+- `manifest.json`에 모든 기본값, 실제 적용 구성요소, 입력·라벨·코드 해시를 저장한다.
+  실험 당시 설정은 이 파일이 기준이다. 기존 DL 학습·영상 데모는 아직 이 체계와 별도이다.
+
+```bash
+# 로컬에서는 기존에 동작 확인한 인터프리터를 사용한다.
+scratch/package-venv/bin/python -m hawk_eye.cli.visualize_ball \
+  --video_path data/DemoVideos/0.mp4 --method baseline-v1
+scratch/package-venv/bin/python -m hawk_eye.cli.visualize_ball \
+  --video_path data/DemoVideos/0.mp4 --method motion-v1 --compare_motion
+
+# 구성 파일 또는 기존 JSON 파라미터 덮어쓰기로 조합을 실험한다.
+scratch/package-venv/bin/python -m hawk_eye.cli.visualize_ball \
+  --video_path data/DemoVideos/0.mp4 --method_config configs/methods/baseline-v1.json \
+  --params '{"diff_threshold":20}'
+
+# 실행 기록을 모아 구성요소별 버전·성능 비교표를 생성한다.
+scratch/package-venv/bin/python -m hawk_eye.cli.compare_runs \
+  --output data/outputs/COMPARISON.md
+```
+
+### 고정 촬영 영상의 정답과 평가
+
+유튜브 원본 영상 ID 단위로 개발용(dev)과 평가용(eval)을 분리한다.
+같은 원본의 다른 구간을 양쪽에 넣지 않는다. 다른 촬영 각도는 후속 일반화 검증에 추가한다.
+현재 확보한 영상은 실제 휴대폰 사용 여부가 확인된 자료가 아니라 유사 구도의 고정 촬영 후보이다.
+
+수집 도구는 별도 환경에 `requirements-media.txt`를 설치해 실행한다.
+
+```bash
+python3 -m venv scratch/media-venv
+scratch/media-venv/bin/python -m pip install -r requirements-media.txt
+scratch/media-venv/bin/python -m hawk_eye.cli.collect_video \
+  --url 'https://www.youtube.com/watch?v=gAKPC2W-7Pc' --split dev --start 60 --duration 20
+
+scratch/package-venv/bin/python -m hawk_eye.cli.prepare_ball_review \
+  --video data/video_sources/dev/gAKPC2W-7Pc/video.mp4 \
+  --destination data/ball_review/dev/gAKPC2W-7Pc-first3s \
+  --source_id gAKPC2W-7Pc --split dev --frames 150
+```
+
+동일 목적지가 이미 있으면 수집·정답 준비 도구는 덮어쓰지 않고 거부한다.
+`review.html`을 브라우저로 열고 공 중심 클릭 / 공 없음 / 판단 불가를 구분한다.
+확대·이전/다음 프레임 확인 후 검토자를 입력하고 JSON을 내려받아 같은 폴더의 `labels.json`으로 저장한다.
+미검토·판단 불가 프레임은 분모에서 제외한다. 검토 전 draft에는 정확도 수치를 붙이지 않는다.
+미리보기는 고화질 JPEG이고, 평가 입력은 원본 디코딩 프레임을 보존한 PNG이다.
+
+```bash
+scratch/package-venv/bin/python -m hawk_eye.cli.eval_reviewed_ball --split dev --method baseline-v1
+scratch/package-venv/bin/python -m hawk_eye.cli.eval_reviewed_ball --split dev --method motion-v1
+scratch/package-venv/bin/python -m hawk_eye.cli.compare_runs \
+  --baseline <기준실행폴더> --candidate <비교실행폴더> \
+  --output data/outputs/COMPARISON.md
+```
+
+새 공 위치 지표는 score > 0.5, 영상 폭 1280 기준 거리 < 7px로 판정한다.
+정위치, 잘못된 위치, 공이 없는데 표시, 미검출, 올바른 미표시를 따로 센다.
+오검출률 = (잘못된 위치 + 공이 없는데 표시) / 전체 검토 프레임,
+미검출률 = 미검출 / 전체 검토 프레임이다. 판단 불가·미검토 수는 별도로 표시한다.
+기존 TrackNet recall/precision은 별도 지표로 유지한다.
+같은 데이터·정답·입력 이미지·평가 규칙에서 오검출률 상대 30% 이상 감소,
+미검출률 증가 3%p 이내를 초기 목표로 삼는다. 기준 오검출이 0이면 상대 감소는 판정 불가다.
+평가용은 설정 선택에 사용하지 않고, 개발용에서 선택을 마친 뒤 확인한다.
+
 ## 1. 실행 환경 준비
 
 모든 명령은 저장소 루트에서 실행한다. 패키지를 별도로 설치하지 않고
@@ -98,12 +174,12 @@ BALL_DATA="./data/TrackNet"
 # 코트: val 평가 및 실패 이미지만 저장
 python -m hawk_eye.cli.eval_court \
   --data_path "${COURT_DATA}" --image_set val --num_workers 8 \
-  --save_vis fail --save_dir ./data/outputs/court_detection/classical-v3/my-val-run
+  --save_vis fail --method baseline-v1
 
 # 공: game10 Clip1·Clip6만 평가
 python -m hawk_eye.cli.eval_ball \
   --data_path "${BALL_DATA}" --clips game10/Clip1,game10/Clip6 --num_workers 2 \
-  --save_dir ./data/outputs/ball_tracking/classical-v1b/my-two-clips-run
+  --method baseline-v1
 ```
 
 코트의 `--image_set`은 `train`, `val`, `all` 중 선택한다.
@@ -209,7 +285,7 @@ python -m hawk_eye.cli.demo \
 | 공 추적 영상 | MP4, `manifest.json`; 일반 영상은 `.summary.json`, 코트 게이트 사용 시 `.court.json`도 저장 |
 | DL 학습·평가 | 실험 폴더의 인자·가중치·로그 및 모드별 출력 |
 
-영상의 자동 출력은 `data/outputs/<목표>/<방법-버전>/demo-<시각>/`다.
+영상의 자동 출력은 `data/outputs/tennis-analysis/<방법-구성해시>/<실행ID>/`다.
 코트 게이트 사용 시 목표는 `pipeline`, 끄면 `ball_tracking`이다.
 classical 실행의 명시 출력 폴더는 이미 존재하면 거부한다.
 `manifest.json`은 실행 설정·코드 revision·명령·시각·완료 상태를 기록한다.
@@ -272,10 +348,11 @@ hawk_eye/
 
 # Result
 
-Local experiment records and versioned artifacts: [experiment index](./docs/experiments/README.md)
-and [output catalog](./data/outputs/README.md). Results are grouped by `court_detection`,
-`ball_tracking`, and `pipeline`, then method/version and run. These docs and artifacts
-are local-only under the repository's current Git policy.
+Local experiment records: [experiment index](./docs/experiments/README.md).
+New runs share one [component-aware comparison table](./data/outputs/COMPARISON.md).
+Historical results and their original catalog are preserved in the
+[legacy archive](./data/output_backups/legacy-20261106-153552/outputs/README.md).
+These docs and artifacts are local-only under the repository's current Git policy.
 
 Recall and Precision (w/ score threshold: 0.5, distance threshold 7 pixels)
 
@@ -302,7 +379,7 @@ original val labels, so compare it with the classical original-val row. Classica
 v3 needs no training, but its parameters were developed using val; the expanded
 evaluation is not an external test. The 295 train mismatches await manual review.
 See the [court experiment record](./docs/experiments/court_detection.md#ct-004-결과)
-and [saved evaluation](./data/outputs/court_detection/classical-v3/tenniscourt-all-v3-reviewed-labels/RUN.md).
+and [saved evaluation](./data/output_backups/legacy-20261106-153552/outputs/court_detection/classical-v3/tenniscourt-all-v3-reviewed-labels/RUN.md).
 
 Demo video
 

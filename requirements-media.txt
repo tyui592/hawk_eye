@@ -1,0 +1,3 @@
+# Optional YouTube segment collection; install in a separate environment if needed.
+yt-dlp
+imageio-ffmpeg

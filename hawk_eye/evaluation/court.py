@@ -25,7 +25,8 @@ from tqdm import tqdm
 
 from hawk_eye.models.court_detector.classical import ClassicalCourtDetector, MODEL_SEGMENTS, project
 from hawk_eye.models.court_detector.loss import Criterion
-from hawk_eye.experiments.outputs import start_run, finish_run, model_parameters
+from hawk_eye.experiments.outputs import start_run, finish_run, model_parameters, file_identity, asset_identity
+from hawk_eye.experiments.methods import resolve_method
 
 SCORE_THRESHOLD = 0.5
 DISTANCE_THRESHOLD = 7
@@ -82,10 +83,10 @@ def visualize(img, result):
 
 def process(item):
     """Run the detector on a single image and optionally save the visualization."""
-    image_path, gt_kps, split, save_dir, save_vis = item
+    image_path, gt_kps, split, save_dir, save_vis, params = item
     bgr = cv2.imread(str(image_path))
     h, w = bgr.shape[:2]
-    detector = ClassicalCourtDetector()
+    detector = ClassicalCourtDetector(**params)
     keypoints, scores = detector(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
 
     # same visibility rule as hawk_eye/datasets/court.py
@@ -176,12 +177,32 @@ def calculate_metrics(results):
 
 
 def evaluate(args):
-
+    method, _ = resolve_method(args)
+    component = method['components']['court_detection']
+    if component['algorithm'] == 'disabled':
+        raise ValueError('court evaluation requires court_detection')
+    params = component['parameters']
+    if args.save_dir is None:
+        from hawk_eye.paths import ROOT
+        from datetime import datetime
+        args.save_dir = (ROOT / 'data' / 'outputs' / 'tennis-analysis' / method['version'] /
+                         f'court-evaluation-{datetime.now():%Y%m%d-%H%M%S-%f}')
     if args.save_dir is not None:
-        args.save_dir = start_run(args.save_dir, 'court_detection', 'classical-v3', 'evaluation',
+        label_paths = [args.data_path / f'data_{split}.json'
+                       for split in (['train', 'val'] if args.image_set == 'all' else [args.image_set])]
+        inputs = []
+        for path in label_paths:
+            identity = file_identity(path)
+            entries = json.loads(path.read_text())
+            identity.update(asset_identity(args.data_path / 'images' / f'{entry["id"]}.png' for entry in entries))
+            inputs.append(identity)
+        args.save_dir = start_run(args.save_dir, 'court_detection', method['version'], 'evaluation',
                                   [str(args.data_path / f'data_{split}.json')
                                    for split in (['train', 'val'] if args.image_set == 'all' else [args.image_set])],
-                                  {**model_parameters(ClassicalCourtDetector), 'save_vis': args.save_vis})
+                                  {**params, 'save_vis': args.save_vis}, method=method,
+                                  inputs=inputs,
+                                  protocol={'id': 'court-legacy-v1', 'score_threshold': 0.5,
+                                            'distance_px': 7, 'distance_operator': '<'})
         if args.save_vis in ('all', 'fail'):
             (args.save_dir / 'vis' / 'fail').mkdir(parents=True, exist_ok=True)
         if args.save_vis == 'all':
@@ -191,7 +212,7 @@ def evaluate(args):
     labels = [(split, data) for split in splits
               for data in json.load(open(args.data_path / f'data_{split}.json'))]
     items = [(args.data_path / 'images' / f"{data['id']}.png", data['kps'], split,
-              args.save_dir, args.save_vis) for split, data in labels]
+              args.save_dir, args.save_vis, params) for split, data in labels]
 
     with ProcessPoolExecutor(args.num_workers) as executor:
         results = list(tqdm(executor.map(process, items, chunksize=4), total=len(items)))

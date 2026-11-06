@@ -9,13 +9,13 @@ from hawk_eye.models.court_detector.classical import ClassicalCourtDetector
 class CourtGate:
     """Check court evidence periodically and immediately after a shot change."""
 
-    def __init__(self, interval=25, min_score=0.5, cut_threshold=25.0):
+    def __init__(self, interval=25, min_score=0.5, cut_threshold=25.0, detector_params=None):
         if interval < 1:
             raise ValueError('court interval must be positive')
         self.interval = interval
         self.min_score = min_score
         self.cut_threshold = cut_threshold
-        self.detector = ClassicalCourtDetector()
+        self.detector = ClassicalCourtDetector(**(detector_params or {}))
         self.previous = None
         self.remaining = 0
         self.shot = 0

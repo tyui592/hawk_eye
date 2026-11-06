@@ -18,6 +18,7 @@ With --save_dir, saves
 
 import csv
 import json
+import time
 from pathlib import Path
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
@@ -27,7 +28,9 @@ import numpy as np
 from tqdm import tqdm
 
 from hawk_eye.models.ball_detector.classical import ClassicalBallTracker
-from hawk_eye.experiments.outputs import start_run, finish_run, model_parameters
+from hawk_eye.experiments.outputs import start_run, finish_run, model_parameters, file_identity, asset_identity
+from hawk_eye.experiments.methods import resolve_method
+from hawk_eye.evaluation.ball_locations import frame_outcome, summarize_outcomes, PROTOCOL
 
 from hawk_eye.evaluation.tracknet import (
     SCORE_THRESHOLD, DISTANCE_THRESHOLD, FOREGROUNDS, frame_status, load_labels,
@@ -38,12 +41,13 @@ VAL_GAMES = ('game9', 'game10')
 
 def run_clip(args):
     """Track one clip and compute per-frame statuses."""
-    clip, params = args
+    clip, params, fps = args
     rows, gts = load_labels(clip)
     # Read BGR like a video stream; IMREAD_GRAYSCALE decodes JPEG luma differently around the
     # (small, yellow) ball and changed game10/Clip1 TP from 305 to 262.
     frames = [cv2.imread(str(clip / r['file name'])) for r in rows]
     tracker = ClassicalBallTracker(**params)
+    tracker.fps = fps
     positions, scores, cands = tracker(frames)
 
     results = []
@@ -63,6 +67,7 @@ def run_clip(args):
             'dist': None if dist is None or not np.isfinite(dist) else float(dist),
             'num_cands': int(len(cs)),
             'cand_hit': cand_hit,
+            'outcome': frame_outcome(pos, score, gt, frames[0].shape[1]),
         })
     return results
 
@@ -84,20 +89,37 @@ def summarize(results):
 
 def evaluate(args):
 
-    params = json.loads(args.params)
+    method, params = resolve_method(args)
     if args.clips:
         clips = [args.data_path / c for c in args.clips.split(',')]
     else:
         clips = [c for g in VAL_GAMES for c in sorted((args.data_path / g).glob('Clip*'), key=lambda p: int(p.name[4:]))]
-    if args.save_dir is not None:
-        version = 'classical-v3b-motion' if params.get('motion_prior', False) else 'classical-v1b'
-        args.save_dir = start_run(args.save_dir, 'ball_tracking', version, 'evaluation',
-                                  [str(c) for c in clips], model_parameters(ClassicalBallTracker, params))
+    if not clips:
+        raise ValueError('no input clips found')
+    inputs = []
+    for clip in clips:
+        identity = file_identity(clip / 'Label.csv')
+        rows, _ = load_labels(clip)
+        identity.update(asset_identity(clip / row['file name'] for row in rows))
+        inputs.append(identity)
+    args.save_dir = start_run(args.save_dir, 'ball_tracking', method['version'], 'evaluation',
+                              [str(c) for c in clips], params, method=method,
+                              inputs=inputs, protocol=dict(PROTOCOL, legacy_score_threshold=0.5,
+                                                          legacy_distance_px=7, court_gate=False,
+                                                          batching='whole TrackNet clip',
+                                                          fps=method['runtime']['fps_override'] or 30))
+    started = time.perf_counter()
     with ProcessPoolExecutor(args.num_workers) as ex:
-        per_clip = list(tqdm(ex.map(run_clip, [(c, params) for c in clips]), total=len(clips)))
+        per_clip = list(tqdm(ex.map(run_clip, [(c, params, method['runtime']['fps_override'] or 30)
+                                             for c in clips]), total=len(clips)))
     results = [r for rs in per_clip for r in rs]
 
     m = summarize(results)
+    m['locations'] = summarize_outcomes(r['outcome'] for r in results)
+    m['elapsed_seconds'] = time.perf_counter() - started
+    m['frames_per_second'] = len(results) / m['elapsed_seconds']
+    m['timing_scope'] = 'image decode, tracking and evaluation including process startup'
+    m['court_gate_applied'] = False
     lines = [
         f"Clips: {len(clips)}, Frames: {len(results)}, Params: {json.dumps(params)}",
         f"TP: {m['tp']}, FP: {m['fp']}, TN: {m['tn']}, FN: {m['fn']}",
