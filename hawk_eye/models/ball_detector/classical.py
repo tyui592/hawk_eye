@@ -27,7 +27,7 @@ class ClassicalBallTracker:
                  max_gap=4, min_track_len=6, min_track_speed=2.5, speed_ref=15,
                  chain=False, chain_gap=15, chain_overlap=2, chain_radius=30, chain_speed=40,
                  velocity_offset=0.1, motion_prior=False, max_step=80,
-                 motion_reset=5, repair_radius=12):
+                 motion_reset=5, repair_radius=12, track_scoring='speed-weighted'):
         """Initialize with parameters.
 
         - diff_threshold: minimum gray-level difference against both neighbours.
@@ -49,6 +49,7 @@ class ClassicalBallTracker:
         - max_step: maximum image displacement per frame at 1280px width and 30fps.
         - motion_reset: restart freely only after this many missing frames.
         - repair_radius: maximum distance from a short-gap bridge to a repair candidate.
+        - track_scoring: legacy speed weighting or summed observation quality.
         """
         self.diff_threshold = diff_threshold
         self.min_area = min_area
@@ -78,6 +79,9 @@ class ClassicalBallTracker:
         self.max_step = max_step
         self.motion_reset = motion_reset
         self.repair_radius = repair_radius
+        if track_scoring not in ('speed-weighted', 'quality'):
+            raise ValueError('unknown track scoring mode')
+        self.track_scoring = track_scoring
         self.motion_scale = 1.0
         self.fps = 30.0
         self.frame_size = None
@@ -269,7 +273,9 @@ class ClassicalBallTracker:
             speed = np.median(np.linalg.norm(np.diff(p, axis=0), axis=1) / np.diff(ts))
             if speed < self.min_track_speed:
                 continue
-            score = sum(v[2] for v in track.values()) * min(1.0, speed / self.speed_ref)
+            score = sum(v[2] for v in track.values())
+            if self.track_scoring == 'speed-weighted':
+                score *= min(1.0, speed / self.speed_ref)
             scored.append((score, track))
         if self.chain:
             scored = self._chain(scored)

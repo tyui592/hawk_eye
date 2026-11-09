@@ -36,6 +36,11 @@ Hawk-Eye
 
 - `baseline-v1`: classical 코트 v3 + 시간차 공 후보 v1b + 트랙렛 v1b, 이동 제한 OFF.
 - `motion-v1`: 같은 구성에 reachable v3b 이동 제한 ON.
+- `configs/methods/classical-fixed-view-v2.json`: 고정 구도용 실험 구성.
+  후보 품질 합으로 트랙렛을 평가하고 연결 가능한 경로를 선택한다. 최종 트랙 속도 하한은0이다.
+  코트 증거가 약하면 추적만 허용하며 `court_trusted=false`로 기록한다.
+  이 상태의 코트를 착지 좌표·속도 계산용 보정으로 사용하면 안 된다.
+  기존 `baseline-v1` 및 strict 게이트 기본 동작은 유지한다.
 - `configs/methods/*.json`: 구성요소별 알고리즘과 설정. 현재 지원하는 알고리즘만 선택 가능하다.
 - 현재 공 후보 생성과 추적은 같은 classical 구현을 사용한다. 설정·버전을 구분해 기록하지만
   임의의 서로 다른 검출기·추적기를 연결하는 인터페이스까지 구현한 것은 아니다.
@@ -49,6 +54,11 @@ scratch/package-venv/bin/python -m hawk_eye.cli.visualize_ball \
   --video_path data/DemoVideos/0.mp4 --method baseline-v1
 scratch/package-venv/bin/python -m hawk_eye.cli.visualize_ball \
   --video_path data/DemoVideos/0.mp4 --method motion-v1 --compare_motion
+
+# 고정 구도 실험 v2를 명시적으로 선택한다.
+scratch/package-venv/bin/python -m hawk_eye.cli.visualize_ball \
+  --video_path data/video_sources/dev/gAKPC2W-7Pc/video.mp4 \
+  --method_config configs/methods/classical-fixed-view-v2.json
 
 # 구성 파일 또는 기존 JSON 파라미터 덮어쓰기로 조합을 실험한다.
 scratch/package-venv/bin/python -m hawk_eye.cli.visualize_ball \
@@ -102,6 +112,12 @@ scratch/package-venv/bin/python -m hawk_eye.cli.compare_runs \
 같은 데이터·정답·입력 이미지·평가 규칙에서 오검출률 상대 30% 이상 감소,
 미검출률 증가 3%p 이내를 초기 목표로 삼는다. 기준 오검출이 0이면 상대 감소는 판정 불가다.
 평가용은 설정 선택에 사용하지 않고, 개발용에서 선택을 마친 뒤 확인한다.
+
+2026-11-09 개발용 단일 영상3초(판단 가능136프레임)에서 무게이트 v1b 대비 고정 구도 v2는
+정위치0→48장, 오검출률32.35%→15.44%, 미검출률12.50%→8.82%였다.
+독립 검산으로 상대 오검출52.27% 감소·미검출3.68%p 감소를 확인했다.
+다만 공 부재 시 오표시는1→21장으로 늘었으며, 평가용·다른 영상에 대한 성능은 미검증이다.
+구성요소 분리 실험과 남은 실패는 [개발 평가 기록](./docs/experiments/fixed-view-ball-review.md)에 있다.
 
 ## 1. 실행 환경 준비
 

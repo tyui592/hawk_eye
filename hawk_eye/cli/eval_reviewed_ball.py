@@ -111,7 +111,8 @@ def evaluate(args):
         gate = None
         if court['algorithm'] != 'disabled':
             gate = CourtGate(interval=runtime['court_interval'] or max(1, round(tracker.fps)),
-                             min_score=runtime['court_min_score'], detector_params=court['parameters'])
+                             min_score=runtime['court_min_score'], detector_params=court['parameters'],
+                             policy=runtime['court_gate_policy'])
         positions, scores, records = [], [], [] if gate else None
         for start in range(0, len(frames), runtime['chunk']):
             batch = frames[start:start + runtime['chunk']]

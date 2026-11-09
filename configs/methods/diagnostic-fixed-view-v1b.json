@@ -1,0 +1,10 @@
+{
+  "name": "diagnostic-fixed-view-v1b",
+  "components": {
+    "court_detection": {"algorithm": "classical-v3", "parameters": {}},
+    "ball_detection": {"algorithm": "temporal-difference-v1b", "parameters": {}},
+    "ball_tracking": {"algorithm": "tracklet-v1b", "parameters": {}},
+    "motion_filter": {"algorithm": "disabled", "parameters": {}}
+  },
+  "runtime": {"court_gate_policy": "fixed-view-v1"}
+}

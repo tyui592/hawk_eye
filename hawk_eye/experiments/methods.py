@@ -15,7 +15,7 @@ MOTION_KEYS = {'motion_prior', 'max_step', 'motion_reset', 'repair_radius'}
 SUPPORTED = {
     'court_detection': {'classical-v3', 'disabled'},
     'ball_detection': {'temporal-difference-v1b'},
-    'ball_tracking': {'tracklet-v1b'},
+    'ball_tracking': {'tracklet-v1b', 'quality-tracklet-v2'},
     'motion_filter': {'disabled', 'reachable-v3b'},
 }
 
@@ -37,14 +37,18 @@ def resolve_method(args):
     else:
         preset = getattr(args, 'method', 'baseline-v1')
         config = {'name': preset, 'components': {
-            key: {'algorithm': next(iter(sorted(values - {'disabled'}))), 'parameters': {}}
-            for key, values in SUPPORTED.items()
+            key: {'algorithm': algorithm, 'parameters': {}}
+            for key, algorithm in {'court_detection': 'classical-v3',
+                                   'ball_detection': 'temporal-difference-v1b',
+                                   'ball_tracking': 'tracklet-v1b',
+                                   'motion_filter': 'disabled'}.items()
         }}
         config['components']['motion_filter']['algorithm'] = (
             'reachable-v3b' if preset == 'motion-v1' else 'disabled')
     if not {'name', 'components'} <= set(config) or set(config) - {'name', 'components', 'runtime'} or not isinstance(config['name'], str):
         raise ValueError('method config requires name and components, with optional runtime')
-    runtime = {'court_interval': None, 'court_min_score': 0.5, 'chunk': 900, 'fps_override': None}
+    runtime = {'court_interval': None, 'court_min_score': 0.5, 'chunk': 900, 'fps_override': None,
+               'court_gate_policy': 'strict-v1'}
     configured_runtime = config.get('runtime', {})
     if set(configured_runtime) - set(runtime):
         raise ValueError('unknown runtime setting')
@@ -64,6 +68,8 @@ def resolve_method(args):
                                                not math.isfinite(runtime['fps_override']) or runtime['fps_override'] <= 0):
         raise ValueError('fps override must be positive')
     config['runtime'] = runtime
+    if runtime['court_gate_policy'] not in ('strict-v1', 'fixed-view-v1'):
+        raise ValueError('unknown court gate policy')
     name = config['name']
     if not name or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_' for c in name):
         raise ValueError('method name must use letters, digits, hyphens or underscores')
@@ -76,6 +82,9 @@ def resolve_method(args):
               'ball_detection': {k: ball_defaults[k] for k in DETECTION_KEYS},
               'ball_tracking': {k: ball_defaults[k] for k in tracking_keys},
               'motion_filter': {k: ball_defaults[k] for k in MOTION_KEYS}}
+    tracking_algorithm = components['ball_tracking']['algorithm']
+    if tracking_algorithm == 'quality-tracklet-v2':
+        groups['ball_tracking'].update(track_scoring='quality', min_track_speed=0.0, chain=True)
     for key, component in components.items():
         if set(component) != {'algorithm', 'parameters'} or component['algorithm'] not in SUPPORTED[key]:
             raise ValueError(f'unsupported {key} component: {component}')
@@ -88,6 +97,9 @@ def resolve_method(args):
         raise ValueError('unknown ball parameter override')
     for key in ('ball_detection', 'ball_tracking', 'motion_filter'):
         groups[key].update({k: v for k, v in overrides.items() if k in groups[key]})
+    expected_scoring = 'quality' if tracking_algorithm == 'quality-tracklet-v2' else 'speed-weighted'
+    if groups['ball_tracking']['track_scoring'] != expected_scoring:
+        raise ValueError('track_scoring must match the selected ball_tracking algorithm')
     components['motion_filter']['algorithm'] = (
         'reachable-v3b' if groups['motion_filter']['motion_prior'] else 'disabled')
     if getattr(args, 'no_court_gate', False):

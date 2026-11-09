@@ -85,7 +85,8 @@ def draw(img, t, positions, scores, cands=None, gt=None, status=None, trail=10, 
                 COLOR_STATUS.get(status, (255, 255, 255)), 2, cv2.LINE_AA)
     if court_records is not None:
         record = court_records[t]
-        label = f"COURT {'ON' if record['active'] else 'OFF'}  score={record['score']:.2f}"
+        state = 'TRUSTED' if record.get('court_trusted', record['active']) else 'WEAK' if record['active'] else 'OFF'
+        label = f"COURT {state} / TRACK {'ON' if record['active'] else 'OFF'}  score={record['score']:.2f}"
         color = COLOR_GT if record['active'] else (0, 165, 255)
         cv2.putText(img, label, (20, 72), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 4, cv2.LINE_AA)
         cv2.putText(img, label, (20, 72), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2, cv2.LINE_AA)
@@ -97,7 +98,8 @@ def make_gate(args, fps):
     if args.no_court_gate:
         return None
     return CourtGate(interval=args.court_interval or max(1, round(fps)), min_score=args.court_min_score,
-                     detector_params=getattr(args, 'court_params', None))
+                     detector_params=getattr(args, 'court_params', None),
+                     policy=getattr(args, 'court_gate_policy', 'strict-v1'))
 
 
 def render_clip(clip, out_path, tracker, args):
@@ -207,6 +209,7 @@ def run(args):
     runtime = method['runtime']
     args.chunk, args.court_interval = runtime['chunk'], runtime['court_interval']
     args.court_min_score, args.fps = runtime['court_min_score'], runtime['fps_override']
+    args.court_gate_policy = runtime['court_gate_policy']
     args.court_params = method['components']['court_detection']['parameters']
     args.no_court_gate = method['components']['court_detection']['algorithm'] == 'disabled'
     args.params = json.dumps(params)
@@ -217,6 +220,7 @@ def run(args):
                     court=args.court_params if not args.no_court_gate else None,
                     court_gate=not args.no_court_gate, court_interval=args.court_interval,
                     court_min_score=args.court_min_score, fps_override=args.fps,
+                    court_gate_policy=args.court_gate_policy,
                     chunk=args.chunk, max_frames=args.max_frames, compare_motion=args.compare_motion)
     if args.compare_motion:
         settings['comparison_baseline_parameters'] = dict(settings['ball'], motion_prior=False)

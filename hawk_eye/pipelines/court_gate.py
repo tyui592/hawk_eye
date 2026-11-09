@@ -9,10 +9,14 @@ from hawk_eye.models.court_detector.classical import ClassicalCourtDetector
 class CourtGate:
     """Check court evidence periodically and immediately after a shot change."""
 
-    def __init__(self, interval=25, min_score=0.5, cut_threshold=25.0, detector_params=None):
+    def __init__(self, interval=25, min_score=0.5, cut_threshold=25.0, detector_params=None,
+                 policy='strict-v1'):
         if interval < 1:
             raise ValueError('court interval must be positive')
         self.interval = interval
+        if policy not in ('strict-v1', 'fixed-view-v1'):
+            raise ValueError('unknown court gate policy')
+        self.policy = policy
         self.min_score = min_score
         self.cut_threshold = cut_threshold
         self.detector = ClassicalCourtDetector(**(detector_params or {}))
@@ -22,6 +26,8 @@ class CourtGate:
         self.active = False
         self.score = 0.0
         self.checks = 0
+        self.trusted = False
+        self.reason = 'unchecked'
 
     def __call__(self, frames):
         """Return per-frame gate state, court score, and shot id for BGR frames."""
@@ -36,12 +42,20 @@ class CourtGate:
                 _, visible = self.detector(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
                 self.score = float(self.detector.score)
                 # Keypoint scores describe visibility, not court confidence.
-                self.active = (self.detector.matrix is not None and np.isfinite(self.score)
-                               and self.score >= self.min_score and sum(visible) >= 4)
+                supported = (self.detector.matrix is not None
+                             and np.isfinite(self.detector.matrix).all()
+                             and np.isfinite(self.score) and sum(visible) >= 4)
+                self.trusted = bool(supported and self.score >= self.min_score)
+                # In an explicitly fixed view, weak geometry can permit tracking,
+                # but must never be treated as a trusted court-plane transform.
+                self.active = bool(self.trusted or (supported and self.policy == 'fixed-view-v1'))
+                self.reason = ('confident' if self.trusted else 'weak_court_evidence' if supported
+                               else 'insufficient_court_evidence')
                 self.remaining = self.interval
                 self.checks += 1
             records.append({'active': bool(self.active), 'score': self.score,
-                            'shot': self.shot, 'checked': checked, 'cut': bool(cut)})
+                            'shot': self.shot, 'checked': checked, 'cut': bool(cut),
+                            'court_trusted': self.trusted, 'reason': self.reason, 'policy': self.policy})
             self.previous = thumb
             self.remaining -= 1
         return records

@@ -23,8 +23,8 @@ def build_table(root):
             manifests.append((path, row))
     lines = ['# Method comparison', '',
              'Only identical input identities, evaluation scope and protocols are comparable.', '',
-             '| Run / settings | Method | Court | Ball detection | Ball tracking | Motion | Scope | Dataset / labels | Correct | Wrong | Miss | Court recall | Court precision | Tracked frames | Gate accepted | FPS |',
-             '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|']
+             '| Run / settings | Method | Court | Gate policy | Ball detection | Ball tracking | Motion | Scope | Dataset / labels | Correct | Wrong | Miss | Court recall | Court precision | Tracked frames | Gate accepted | FPS |',
+             '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|']
     groups = {}
     for path, row in manifests:
         method = row.get('method') or {}
@@ -44,7 +44,11 @@ def build_table(root):
             return f'{100 * value:.2f}%' if value is not None else '—'
         fps = summary.get('frames_per_second')
         input_ids = ', '.join(i.get('sha256', '')[:12] for i in row.get('inputs', []))
-        cells = [f'[{row["run_id"]}]({path.resolve().as_uri()})', row['method_version'], *algorithms,
+        gate_policy = method.get('runtime', {}).get('court_gate_policy', 'strict-v1')
+        if 'court_detection' not in active or algorithms[0] == 'disabled':
+            gate_policy = 'not run'
+        cells = [f'[{row["run_id"]}]({path.resolve().as_uri()})', row['method_version'],
+                 algorithms[0], gate_policy, *algorithms[1:],
                  f'{row["target"]} / group {groups[group_key]}', input_ids or 'unrecorded',
                  percent('correct_rate'), percent('wrong_rate'), percent('miss_rate'),
                  f'{summary["recall"]:.4f}' if row['target'] == 'court_detection' and 'recall' in summary else '—',
