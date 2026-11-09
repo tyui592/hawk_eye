@@ -96,6 +96,18 @@ scratch/package-venv/bin/python -m hawk_eye.cli.prepare_ball_review \
 미검토·판단 불가 프레임은 분모에서 제외한다. 검토 전 draft에는 정확도 수치를 붙이지 않는다.
 미리보기는 고화질 JPEG이고, 평가 입력은 원본 디코딩 프레임을 보존한 PNG이다.
 
+검토 구간이 늘어나면 목록을 갱신해 한 곳에서 연다.
+
+```bash
+scratch/package-venv/bin/python -m hawk_eye.cli.review_index
+# data/ball_review/index.html 열기
+```
+
+새 검토 페이지는 원본 영상 시각을 표시한다. A는 공 없음, U는 판단 불가이며,
+“표시 후 다음 프레임으로 이동”을 선택하면 클릭·상태 지정 뒤 자동으로 진행한다.
+내보낸 파일명에는 구간의 첫/마지막 프레임이 들어가므로 같은 원본의 여러 구간도 구별된다.
+기존 검토 페이지·정답은 유지한다. 목록 상태는 브라우저 임시 저장이 아니라 가져온 labels.json 기준이다.
+
 ```bash
 scratch/package-venv/bin/python -m hawk_eye.cli.eval_reviewed_ball --split dev --method baseline-v1
 scratch/package-venv/bin/python -m hawk_eye.cli.eval_reviewed_ball --split dev --method motion-v1

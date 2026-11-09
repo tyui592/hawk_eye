@@ -11,6 +11,8 @@ canvas{display:block;max-width:100%;height:auto;cursor:crosshair;image-rendering
 <div><button id="prev">← 이전</button><button id="next">다음 →</button>
 <button id="absent">공 없음</button><button id="uncertain">판단 불가</button><button id="reset">미검토로 되돌리기</button>
 <button id="zoom">확대 / 맞춤</button></div>
+<div><label><input id="advance" type="checkbox">표시 후 다음 프레임으로 이동</label>
+<span>단축키: A 공 없음 · U 판단 불가 · ←/→ 이동</span></div>
 <div><label>검토자 <input id="reviewer" placeholder="이름 또는 식별자"></label>
 <button id="export">정답 JSON 내려받기</button><label>이전 정답 불러오기 <input id="import" type="file" accept=".json"></label></div>
 <p id="info"></p><div id="view"><canvas id="canvas"></canvas></div><p id="message"></p>
@@ -25,14 +27,17 @@ try{const saved=JSON.parse(localStorage.getItem(cacheKey));if(saved&&saved.frame
 document.querySelector('#reviewer').value=labels.reviewer;
 function show(){
  const f=labels.frames[index], token=++generation,img=new Image();
- info.textContent=`${labels.source_id} / ${labels.split} · ${index+1}/${labels.frames.length} · 원본 프레임 ${f.frame} · ${f.status} · 검토 ${labels.frames.filter(x=>x.status!=='unreviewed').length}개`;
+ const sourceTime=f.source_time_seconds ?? (labels.source_offset_seconds||0)+f.frame/labels.fps;
+ info.textContent=`${labels.source_id} / ${labels.split} · ${index+1}/${labels.frames.length} · 원본 ${sourceTime.toFixed(2)}초 · 파일 프레임 ${f.frame} · ${f.status} · 검토 ${labels.frames.filter(x=>x.status!=='unreviewed').length}개`;
  img.onload=()=>{if(token!==generation)return;canvas.width=img.width;canvas.height=img.height;
  canvas.style.maxWidth=zoom?'none':'100%';canvas.style.width=zoom?(img.width*2)+'px':'';
  ctx.drawImage(img,0,0);if(f.status==='visible'){ctx.strokeStyle='#ff334f';ctx.lineWidth=1;
  ctx.beginPath();ctx.arc(f.x,f.y,7,0,Math.PI*2);ctx.stroke();ctx.fillStyle='#ff334f';ctx.fillRect(f.x-1,f.y-1,2,2)}};
  img.src='data:image/jpeg;base64,'+data.images[index];
 }
-function mark(status,x=null,y=null){Object.assign(labels.frames[index],{status,x,y});save();show()}
+function mark(status,x=null,y=null){Object.assign(labels.frames[index],{status,x,y});save();
+ if(status!=='unreviewed'&&document.querySelector('#advance').checked&&index<labels.frames.length-1)index++;
+ show()}
 function step(delta){index=Math.max(0,Math.min(labels.frames.length-1,index+delta));show()}
 canvas.onclick=e=>{const r=canvas.getBoundingClientRect();mark('visible',(e.clientX-r.left)*canvas.width/r.width,(e.clientY-r.top)*canvas.height/r.height)};
 document.querySelector('#prev').onclick=()=>step(-1);document.querySelector('#next').onclick=()=>step(1);
@@ -40,13 +45,16 @@ for(const status of ['absent','uncertain'])document.querySelector('#'+status).on
 document.querySelector('#reset').onclick=()=>mark('unreviewed');
 document.querySelector('#zoom').onclick=()=>{zoom=!zoom;show()};
 document.querySelector('#reviewer').oninput=e=>{labels.reviewer=e.target.value;save()};
-document.onkeydown=e=>{if(e.target.tagName==='INPUT')return;
+document.onkeydown=e=>{if(e.target.tagName==='INPUT'||e.ctrlKey||e.metaKey||e.altKey)return;
  if(e.key==='ArrowLeft')step(-1);if(e.key==='ArrowRight')step(1);
+ if(e.key.toLowerCase()==='a')mark('absent');if(e.key.toLowerCase()==='u')mark('uncertain');
  if(e.key==='+'||e.key==='-'){zoom=!zoom;show()}};
 document.querySelector('#export').onclick=()=>{
  if(!labels.reviewer.trim()){message.textContent='검토자를 입력하세요.';return}
  labels.reviewed_at=new Date().toISOString();const url=URL.createObjectURL(new Blob([JSON.stringify(labels,null,2)],{type:'application/json'}));
- const a=document.createElement('a');a.href=url;a.download=labels.source_id+'-'+labels.split+'-labels.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ const a=document.createElement('a');a.href=url;
+ a.download=`${labels.source_id}-${labels.split}-f${labels.frames[0].frame}-${labels.frames[labels.frames.length-1].frame}-labels.json`;
+ a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  message.textContent='내려받은 JSON을 이 데이터 폴더의 labels.json으로 저장하세요. 미검토·판단 불가 프레임은 평가에서 제외됩니다.';
 };
 document.querySelector('#import').onchange=async e=>{try{const incoming=JSON.parse(await e.target.files[0].text());
