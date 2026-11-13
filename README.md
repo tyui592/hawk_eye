@@ -131,6 +131,26 @@ scratch/package-venv/bin/python -m hawk_eye.cli.compare_runs \
 다만 공 부재 시 오표시는1→21장으로 늘었으며, 평가용·다른 영상에 대한 성능은 미검증이다.
 구성요소 분리 실험과 남은 실패는 [개발 평가 기록](./docs/experiments/fixed-view-ball-review.md)에 있다.
 
+2026-11-13에는 개발350장 중 판단 가능한326장을 재검증했다. 기존 무게이트 방법 대비
+v2의 오검출률은36.81→13.19%(상대64.17% 감소), 미검출률은12.27→13.50%(1.23%p 증가)였다.
+전체 개발 목표는 통과했지만 마지막 구간91장에서는 미검출이2→15장으로 늘어 구간 목표를 실패했다.
+13장은 기존 위치 오답이 미검출로 전환된 경우이고, 기존 정위치72장은 유지됐다.
+누적 부재 오표시37→42장도 남아 있다. 기존 기본값은 유지한다.
+
+다음 독립 평가에는 모든 기본값까지 명시한 아래 동결 설정을 사용한다.
+설정·알고리즘을 추가 조정하지 않고, 다른 원본 영상의 사람이 확인한 정답에서 두 구성을 함께 평가한다.
+`labels.json`을 준비한 후 실행하며 `--params` 덮어쓰기를 하지 않는다.
+
+```bash
+scratch/package-venv/bin/python -m hawk_eye.cli.eval_reviewed_ball --split eval \
+  --method_config configs/frozen/ungated-baseline-v1-20261113.json
+scratch/package-venv/bin/python -m hawk_eye.cli.eval_reviewed_ball --split eval \
+  --method_config configs/frozen/classical-fixed-view-v2-20261113.json
+```
+
+v2 동결 구성 해시는 `3ebc0ad2eff2`, 기준은 `9650227f67a8`이다.
+평가용 검토 페이지는 `data/ball_review/eval/z901inwkva0-first3s/review.html`이며 아직 평가 정답이 없다.
+
 ## 1. 실행 환경 준비
 
 모든 명령은 저장소 루트에서 실행한다. 패키지를 별도로 설치하지 않고

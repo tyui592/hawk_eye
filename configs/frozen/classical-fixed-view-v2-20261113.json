@@ -1,0 +1,87 @@
+{
+  "components": {
+    "ball_detection": {
+      "algorithm": "temporal-difference-v1b",
+      "parameters": {
+        "align": false,
+        "diff_threshold": 15,
+        "isolation_radius": 40,
+        "max_area": 400,
+        "max_raw": 300,
+        "min_area": 3,
+        "region_area": 800,
+        "region_dilate": 9,
+        "region_threshold": 10,
+        "top_k": 10
+      }
+    },
+    "ball_tracking": {
+      "algorithm": "quality-tracklet-v2",
+      "parameters": {
+        "chain": true,
+        "chain_gap": 15,
+        "chain_overlap": 2,
+        "chain_radius": 30,
+        "chain_speed": 40,
+        "grow_radius": 12,
+        "grow_radius_ratio": 0.5,
+        "max_gap": 4,
+        "min_track_len": 6,
+        "min_track_speed": 0.0,
+        "seed_accel": 8,
+        "seed_gate": 80,
+        "speed_ref": 15,
+        "track_scoring": "quality",
+        "velocity_offset": 0.1
+      }
+    },
+    "court_detection": {
+      "algorithm": "classical-v3",
+      "parameters": {
+        "camera_height_range": [
+          150,
+          3000
+        ],
+        "coherence_sigma": 3.0,
+        "empty_penalty": 1.0,
+        "focal_range": [
+          0.5,
+          6.0
+        ],
+        "hough_threshold": 50,
+        "line_min_brightness": 40,
+        "line_min_contrast": 8,
+        "line_rel_contrast": 0.15,
+        "line_tau": [
+          8,
+          4
+        ],
+        "max_line_gap": 15,
+        "max_lines": 15,
+        "min_coherence": 0.5,
+        "min_line_length": 60,
+        "refine_band": 8,
+        "refine_iters": 3,
+        "score_tolerance": 3,
+        "top_k": 10
+      }
+    },
+    "motion_filter": {
+      "algorithm": "disabled",
+      "parameters": {
+        "max_step": 80,
+        "motion_prior": false,
+        "motion_reset": 5,
+        "repair_radius": 12
+      }
+    }
+  },
+  "name": "classical-fixed-view-v2",
+  "runtime": {
+    "chunk": 900,
+    "court_gate_policy": "fixed-view-v1",
+    "court_interval": null,
+    "court_min_score": 0.5,
+    "fps_override": null
+  }
+}
