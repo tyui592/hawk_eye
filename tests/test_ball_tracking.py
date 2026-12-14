@@ -8,6 +8,7 @@ import unittest
 import cv2
 import numpy as np
 
+from hawk_eye.cli.refine_track import run_refinement
 from hawk_eye.cli.track_ball import run_tracking
 from hawk_eye.experiments.outputs import file_identity
 from hawk_eye.pipelines.ball_tracking import TrackingConfig, track
@@ -162,6 +163,20 @@ class BallTrackingTest(unittest.TestCase):
             self.assertTrue((out / 'preview.mp4').is_file())
             with self.assertRaises(FileExistsError):
                 run_tracking(video, folder, save_dir=out)
+            refined = run_refinement(video, out, save_dir=root / 'refined', preview=True)
+            self.assertTrue((refined / 'preview.mp4').is_file())
+            with self.assertRaises(FileExistsError):
+                run_refinement(video, out, save_dir=refined)
+            with self.assertRaisesRegex(ValueError, 'Phase 4'):
+                run_refinement(video, refined)
+            results[1]['frame'] = 3
+            (out / 'frames.json').write_text(json.dumps(results))
+            with self.assertRaisesRegex(ValueError, 'track sequence'):
+                run_refinement(video, out)
+            rows[1]['candidates'][0]['score'] = 0.4
+            (folder / 'frames.json').write_text(json.dumps(rows))
+            with self.assertRaisesRegex(ValueError, 'track input mismatch'):
+                run_refinement(video, out)
             rows[1]['candidates'][0]['score'] = float('nan')
             (folder / 'frames.json').write_text(json.dumps(rows))
             with self.assertRaisesRegex(ValueError, 'invalid candidate'):

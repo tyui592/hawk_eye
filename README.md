@@ -83,8 +83,10 @@ COURT_RUN=$(.venv/bin/python -m hawk_eye.cli.calibrate_court \
   --video_path "$VIDEO" --camera_run "$CAMERA_RUN")
 CANDIDATE_RUN=$(.venv/bin/python -m hawk_eye.cli.detect_ball_candidates \
   --video_path "$VIDEO" --camera_run "$CAMERA_RUN" --court_run "$COURT_RUN" --preview)
-.venv/bin/python -m hawk_eye.cli.track_ball \
-  --video_path "$VIDEO" --candidate_run "$CANDIDATE_RUN" --preview
+TRACK_RUN=$(.venv/bin/python -m hawk_eye.cli.track_ball \
+  --video_path "$VIDEO" --candidate_run "$CANDIDATE_RUN" --preview)
+.venv/bin/python -m hawk_eye.cli.refine_track \
+  --video_path "$VIDEO" --track_run "$TRACK_RUN" --preview
 ```
 
 - 코트 보정은 프레임마다 코트 선을 검증한다. 검증을 통과하면 14개 기준점과
@@ -108,7 +110,7 @@ CANDIDATE_RUN=$(.venv/bin/python -m hawk_eye.cli.detect_ball_candidates \
 
 ### 녹화 영상에서 플레이 공 한 개 추적하기
 
-마지막 명령인 `track_ball`은 저장된 공 후보와 카메라 움직임을 읽고 장면 전체에서
+`track_ball`은 저장된 공 후보와 카메라 움직임을 읽고 장면 전체에서
 한 프레임당 하나의 공 위치를 선택하거나 비워 둔다. 기존 실행 폴더를 옮겼으면
 `--camera_run`과 `--court_run`으로 새 위치를 지정한다. 원본 영상과 앞 단계의
 입력 해시 및 프레임 순서가 일치해야 한다.
@@ -126,6 +128,23 @@ CANDIDATE_RUN=$(.venv/bin/python -m hawk_eye.cli.detect_ball_candidates \
 
 [추적 비교 노트북](notebooks/ball_tracking.ipynb)에 같은 후보를 사용한 세 방식의
 결과, 서브 준비 동작 사례, 영상 끝에서 놓친 공의 예시가 있다.
+
+### 놓친 공 위치 복원하기
+
+위의 마지막 명령인 `refine_track`은 저장된 Phase 4 결과 중 `missing`인 프레임만
+다시 평가한다. 결과는 `data/outputs/tennis-analysis/adaptive-track-v2/<실행ID>/`에
+따로 저장한다. 실행 폴더를 옮겼으면 `--candidate_run`, `--court_run`,
+`--camera_run`으로 위치를 지정할 수 있다.
+
+- 영상 시작과 끝에서는 실제 후보가 뒷받침하는 범위까지만 추적한다.
+- 짧은 공백은 앞뒤 속도를 비교하고, 서로 다른 궤적 사이에 노란색과 움직임이
+  일치하는 연속 후보가 하나만 있으면 별도 번호의 궤적으로 기록한다.
+- `recovered`는 후보에서 복원한 위치로 미리보기에 초록색으로 표시한다.
+  `interpolated`는 보간 위치로 주황색이다.
+  `manifest.json`의 `summary.added`에 이번 단계에서 추가한 개수를 구분해 남긴다.
+
+[복원 비교 노트북](notebooks/track_recovery.ipynb)에서 선수 주변과 영상 끝의
+미검출 변화, 위치 오류, 복원이 어려운 장면을 확인할 수 있다.
 
 ## 통합 분석 방법과 비교 (2026-11-06)
 
