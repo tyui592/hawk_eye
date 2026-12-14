@@ -71,6 +71,39 @@ Hawk-Eye
 
 [예제 노트북](notebooks/camera_motion.ipynb)에서 합성 장면과 실제 분석 결과를 확인할 수 있다.
 
+## 녹화 영상에서 코트 보정과 공 후보 생성
+
+같은 원본을 카메라 분석, 코트 보정, 공 후보 생성 순으로 처리한다.
+각 명령이 출력한 실행 폴더를 다음 단계에 전달한다.
+
+```bash
+VIDEO="data/DemoVideos/0.mp4"
+CAMERA_RUN=$(.venv/bin/python -m hawk_eye.cli.analyze_camera --video_path "$VIDEO")
+COURT_RUN=$(.venv/bin/python -m hawk_eye.cli.calibrate_court \
+  --video_path "$VIDEO" --camera_run "$CAMERA_RUN")
+.venv/bin/python -m hawk_eye.cli.detect_ball_candidates \
+  --video_path "$VIDEO" --camera_run "$CAMERA_RUN" --court_run "$COURT_RUN" --preview
+```
+
+- 코트 보정은 프레임마다 코트 선을 검증한다. 검증을 통과하면 14개 기준점과
+  코트 바닥에서 영상으로 가는 변환을 저장한다.
+- 공 후보는 앞뒤 한 프레임과 더 먼 시점의 밝기 차이, 노란색과 주변 대비를 조합한다.
+  고정 구간에서는 짧은 시간 동안의 이동 일관성을 추가로 평가하고 이동 구간에서는
+  배경을 정렬한다. 카메라 분석이 `NON_PLAY`로 분류한 프레임은 비운다.
+  나머지 구간에서는 코트 검증에 실패해도 공을 찾는다.
+- 기본 결과 폴더는 `data/outputs/tennis-analysis/adaptive-ball-v1/<실행ID>/`이다.
+  `frames.json`에 프레임별 원본 픽셀 좌표, 순위 점수, 검출 근거를 최대 10개 남긴다.
+  `--top_k`로 개수를 바꾸고 `--workers`로 CPU 작업 수를 지정할 수 있다.
+  미리보기의 초록색은 1순위, 주황색은 2순위부터 5순위까지다.
+- CUDA에서 `--ball_model_path`로 신뢰하는 Hourglass 체크포인트를 지정하면
+  `../../arguments.pkl`의 설정으로 단일 프레임 또는 연속 프레임 모델을 읽는다.
+  마지막 출력 히트맵의 국소 최댓값을 후보에 추가한다.
+
+공이 없는 장면에도 후보가 생길 수 있다. 후보 점수는 순위에만 쓰며 기존 공 추적과
+바운스 검출의 입력은 바뀌지 않는다. [코트 보정](notebooks/adaptive_court.ipynb)과
+[공 후보 비교](notebooks/ball_candidates.ipynb) 노트북에서 실제 장면과 개발 결과를 볼 수 있다.
+노트북을 다시 실행하려면 해당 원본, 라벨과 로컬 실행 폴더가 필요하다.
+
 ## 통합 분석 방법과 비교 (2026-11-06)
 
 새 classical 실행은 `data/outputs/tennis-analysis/<방법-구성해시>/<실행ID>/`에 저장한다.
