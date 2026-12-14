@@ -71,9 +71,9 @@ Hawk-Eye
 
 [예제 노트북](notebooks/camera_motion.ipynb)에서 합성 장면과 실제 분석 결과를 확인할 수 있다.
 
-## 녹화 영상에서 코트 보정과 공 후보 생성
+## 녹화 영상에서 코트 보정과 플레이 공 추적
 
-같은 원본을 카메라 분석, 코트 보정, 공 후보 생성 순으로 처리한다.
+같은 원본을 카메라 분석, 코트 보정, 공 후보 생성, 궤적 선택 순으로 처리한다.
 각 명령이 출력한 실행 폴더를 다음 단계에 전달한다.
 
 ```bash
@@ -81,8 +81,10 @@ VIDEO="data/DemoVideos/0.mp4"
 CAMERA_RUN=$(.venv/bin/python -m hawk_eye.cli.analyze_camera --video_path "$VIDEO")
 COURT_RUN=$(.venv/bin/python -m hawk_eye.cli.calibrate_court \
   --video_path "$VIDEO" --camera_run "$CAMERA_RUN")
-.venv/bin/python -m hawk_eye.cli.detect_ball_candidates \
-  --video_path "$VIDEO" --camera_run "$CAMERA_RUN" --court_run "$COURT_RUN" --preview
+CANDIDATE_RUN=$(.venv/bin/python -m hawk_eye.cli.detect_ball_candidates \
+  --video_path "$VIDEO" --camera_run "$CAMERA_RUN" --court_run "$COURT_RUN" --preview)
+.venv/bin/python -m hawk_eye.cli.track_ball \
+  --video_path "$VIDEO" --candidate_run "$CANDIDATE_RUN" --preview
 ```
 
 - 코트 보정은 프레임마다 코트 선을 검증한다. 검증을 통과하면 14개 기준점과
@@ -103,6 +105,27 @@ COURT_RUN=$(.venv/bin/python -m hawk_eye.cli.calibrate_court \
 바운스 검출의 입력은 바뀌지 않는다. [코트 보정](notebooks/adaptive_court.ipynb)과
 [공 후보 비교](notebooks/ball_candidates.ipynb) 노트북에서 실제 장면과 개발 결과를 볼 수 있다.
 노트북을 다시 실행하려면 해당 원본, 라벨과 로컬 실행 폴더가 필요하다.
+
+### 녹화 영상에서 플레이 공 한 개 추적하기
+
+마지막 명령인 `track_ball`은 저장된 공 후보와 카메라 움직임을 읽고 장면 전체에서
+한 프레임당 하나의 공 위치를 선택하거나 비워 둔다. 기존 실행 폴더를 옮겼으면
+`--camera_run`과 `--court_run`으로 새 위치를 지정한다. 원본 영상과 앞 단계의
+입력 해시 및 프레임 순서가 일치해야 한다.
+
+- 기본 출력은 `data/outputs/tennis-analysis/adaptive-track-v1/<실행ID>/`이다.
+- `frames.json`의 `position`은 원본 영상 픽셀 좌표이며, 위치를 보류한 경우 null이다.
+  `track_id`는 연결된 궤적 번호이고 `rank`는 채택한 후보의 1부터 시작하는 순위다.
+- `observed`는 관측 후보를 채택한 위치, `interpolated`는 앞뒤 움직임을 검증한
+  짧은 공백의 보간 위치다. `score` 1과 0.75는 각각 두 종류를 구분하는 값이다.
+  `missing`, `pre_release`와 `non_play`는 각각 추적 근거 부족, 토스 전 손 동작 추정,
+  비경기 판정으로 위치가 없으며 점수는 0이다.
+- `--preview`를 주면 관측은 초록색, 보간은 주황색, 최근 궤적은 하늘색으로 표시한다.
+  컷이나 정렬 실패를 가로질러 궤적을 연결하지 않는다. 기존 데모와 바운스 검출은
+  그대로 유지된다.
+
+[추적 비교 노트북](notebooks/ball_tracking.ipynb)에 같은 후보를 사용한 세 방식의
+결과, 서브 준비 동작 사례, 영상 끝에서 놓친 공의 예시가 있다.
 
 ## 통합 분석 방법과 비교 (2026-11-06)
 
